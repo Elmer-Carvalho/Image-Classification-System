@@ -30,6 +30,16 @@ class Usuario(Base):
     administrador = relationship('UsuarioAdministrador', uselist=False, back_populates='usuario')
     convencional = relationship('UsuarioConvencional', uselist=False, back_populates='usuario')
     logs = relationship('LogAuditoria', back_populates='usuario')
+    password_reset_tokens = relationship('PasswordResetToken', back_populates='usuario', cascade='all, delete-orphan')
+
+class PasswordResetToken(Base):
+    __tablename__ = 'password_reset_tokens'
+    id = Column(CHAR(36), primary_key=True, default=_new_uuid_str)
+    id_usu = Column(CHAR(36), ForeignKey('usuarios.id_usu', ondelete='CASCADE'), nullable=False, index=True)
+    token_hash = Column(CHAR(64), nullable=False, unique=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    usuario = relationship('Usuario', back_populates='password_reset_tokens')
 
 class UsuarioAdministrador(Base):
     __tablename__ = 'usuarios_administradores'

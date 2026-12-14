@@ -5,6 +5,12 @@ from app.db.database import get_db
 from app.services import auth_service
 from app.schemas import auth_schema
 import logging
+import hashlib
+import secrets
+import smtplib
+import threading
+import time
+from email.message import EmailMessage
 from app.schemas.auth_schema import CadastroPermitidoCreate
 from app.crud import cadastro_permitido_crud
 from app.services.auth_service import require_admin
@@ -19,9 +25,40 @@ from datetime import datetime, timezone, timedelta
 from app.schemas.auth_schema import UsuarioOut
 from app.db.models import EventoAuditoria, LogAuditoria
 from app.core.config import settings
+from sqlalchemy import func
 
 # Configura logging
 logger = logging.getLogger(__name__)
+
+_reset_rate_lock = threading.Lock()
+_reset_request_times: dict[str, float] = {}
+_RESET_RATE_LIMIT_SECONDS = 30
+_RESET_GENERIC_MESSAGE = "Se este e-mail estiver cadastrado, enviaremos as instruções de recuperação."
+
+
+def _send_password_reset_email(email: str, token: str) -> None:
+    if not all((settings.SMTP_HOST, settings.SMTP_PORT, settings.SMTP_USER, settings.SMTP_PASSWORD, settings.FRONTEND_URL)):
+        logger.error("Recuperação de senha não enviada: configuração SMTP/FRONTEND_URL incompleta.")
+        return
+    frontend_url = settings.FRONTEND_URL.rstrip("/")
+    link = f"{frontend_url}/recuperar-senha?token={token}"
+    message = EmailMessage()
+    message["Subject"] = "Recuperação de senha"
+    message["From"] = settings.SMTP_FROM or settings.SMTP_USER
+    message["To"] = email
+    message.set_content(
+        "Recebemos um pedido para redefinir sua senha. Acesse o link abaixo em até 30 minutos.\n\n"
+        f"{link}\n\nSe você não solicitou esta alteração, ignore este e-mail."
+    )
+    if settings.SMTP_PORT == 465:
+        with smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
+            server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+            server.send_message(message)
+    else:
+        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
+            server.starttls()
+            server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+            server.send_message(message)
 
 router = APIRouter(prefix="/auth", tags=["Autenticação"])
 
@@ -118,6 +155,58 @@ def login(response: Response, form_data: OAuth2PasswordRequestForm = Depends(), 
     
     # Retorna o token no JSON para compatibilidade (Swagger, testes, etc.)
     return {"access_token": access_token, "token_type": "bearer", "user_type": user.id_tipo}
+
+
+@router.post("/recuperar-senha")
+def recuperar_senha(dados: auth_schema.RecuperarSenhaRequest, request: Request, db: Session = Depends(get_db)):
+    """Solicita por e-mail um link temporário para redefinir a senha."""
+    client_ip = request.client.host if request.client else "unknown"
+    now_monotonic = time.monotonic()
+    with _reset_rate_lock:
+        last_request = _reset_request_times.get(client_ip, 0)
+        if now_monotonic - last_request < _RESET_RATE_LIMIT_SECONDS:
+            raise HTTPException(status_code=429, detail="Aguarde antes de solicitar outra recuperação.")
+        _reset_request_times[client_ip] = now_monotonic
+
+    usuario = db.query(models.Usuario).filter(func.lower(models.Usuario.email) == dados.email.lower()).first()
+    if usuario and usuario.ativo:
+        agora = datetime.now(timezone.utc)
+        token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        try:
+            db.query(models.PasswordResetToken).filter(
+                models.PasswordResetToken.id_usu == usuario.id_usu,
+                models.PasswordResetToken.used_at.is_(None),
+            ).update({models.PasswordResetToken.used_at: agora}, synchronize_session=False)
+            db.add(models.PasswordResetToken(
+                id_usu=usuario.id_usu,
+                token_hash=token_hash,
+                expires_at=agora + timedelta(minutes=30),
+            ))
+            db.commit()
+            _send_password_reset_email(usuario.email, token)
+        except Exception:
+            db.rollback()
+            logger.exception("Falha ao preparar ou enviar recuperação de senha.")
+    return {"message": _RESET_GENERIC_MESSAGE}
+
+
+@router.post("/redefinir-senha")
+def redefinir_senha(dados: auth_schema.RedefinirSenhaRequest, db: Session = Depends(get_db)):
+    """Redefine a senha com token não expirado e ainda não utilizado."""
+    agora = datetime.now(timezone.utc)
+    token_hash = hashlib.sha256(dados.token.encode("utf-8")).hexdigest()
+    registro = db.query(models.PasswordResetToken).filter(
+        models.PasswordResetToken.token_hash == token_hash,
+        models.PasswordResetToken.used_at.is_(None),
+        models.PasswordResetToken.expires_at > agora,
+    ).with_for_update().first()
+    if not registro or not registro.usuario.ativo:
+        raise HTTPException(status_code=400, detail="Token inválido ou expirado.")
+    registro.usuario.senha_hash = auth_service.get_password_hash(dados.nova_senha)
+    registro.used_at = agora
+    db.commit()
+    return {"message": "Senha redefinida com sucesso."}
 
 @router.post("/cadastro", status_code=201, tags=["Autenticação"])
 def cadastrar_usuario(

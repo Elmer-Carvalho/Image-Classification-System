@@ -52,3 +52,11 @@ A rota **GET /usuarios/me** retorna os dados do usuário logado (requer autentic
 ## Configuração no servidor
 
 No `.env` podem ser ajustados: `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `JWT_ACCESS_TOKEN_EXPIRE_MINUTES`, `COOKIE_NAME`, `COOKIE_HTTPONLY`, `COOKIE_SAMESITE`, `COOKIE_SECURE`, `COOKIE_DOMAIN`. Em produção com HTTPS, use `COOKIE_SECURE=true`. Referência completa: [Variáveis de ambiente](variaveis-ambiente.md).
+
+## Recuperacao de senha
+
+`POST /auth/recuperar-senha` aceita `{ "email": "usuario@email.com" }` sem autenticacao. A resposta e sempre igual para evitar revelar se um email esta cadastrado. Contas ativas recebem por Gmail um link valido por 30 minutos.
+
+`POST /auth/redefinir-senha` aceita `{ "token": "...", "nova_senha": "..." }` sem autenticacao. A senha deve ter no minimo 8 caracteres, maiuscula, minuscula e numero. O token so pode ser usado uma vez. O limite de solicitacao e 1 pedido por IP a cada 30 segundos.
+
+Veja o guia rapido [Consumo pelo frontend](recuperacao-senha-frontend.md).
