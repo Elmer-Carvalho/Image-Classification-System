@@ -282,3 +282,15 @@ O sistema expõe ainda os prefixos abaixo. Para payloads, parâmetros e resposta
 ---
 
 > Para exemplos completos de payloads e respostas, consulte o Swagger em `/docs`.
+
+### POST /auth/recuperar-senha
+
+- Sem autenticacao. Recebe `{ "email": "usuario@email.com" }`.
+- Responde sempre `{ "message": "Se este e-mail estiver cadastrado, enviaremos as instrucoes de recuperacao." }`.
+- Para conta ativa, envia por Gmail um link valido por 30 minutos. Limite: 1 pedido por IP a cada 30 segundos.
+
+### POST /auth/redefinir-senha
+
+- Sem autenticacao. Recebe `{ "token": "...", "nova_senha": "..." }`.
+- Senha: minimo 8 caracteres, letra maiuscula, minuscula e numero.
+- Sucesso: `{ "message": "Senha redefinida com sucesso." }`. Token invalido, expirado ou usado: HTTP 400.

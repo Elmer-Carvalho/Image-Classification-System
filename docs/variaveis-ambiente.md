@@ -71,3 +71,14 @@ Ver [Sincronização NextCloud](sincronizacao-nextcloud.md) para detalhes. Resum
 
 - Nunca commite o arquivo `.env` nem valores reais de `JWT_SECRET_KEY`, senhas ou `DATABASE_URL` no repositório.
 - Em produção, use segredos do ambiente de execução (variáveis de ambiente do sistema ou do provedor de deploy) em vez de arquivo `.env` no servidor, quando aplicável.
+
+### Recuperacao de senha por Gmail
+
+| Variavel | Descricao |
+|----------|-----------|
+| SMTP_HOST | Servidor SMTP (padrao: smtp.gmail.com) |
+| SMTP_PORT | Porta SMTP: 587 com STARTTLS (padrao) ou 465 com SSL |
+| SMTP_USER | Conta Gmail remetente |
+| SMTP_PASSWORD | Senha de app do Google, nao a senha normal da conta |
+| SMTP_FROM | Remetente exibido (opcional; usa SMTP_USER se vazio) |
+| FRONTEND_URL | URL base publica do frontend, usada para montar /recuperar-senha?token=... |

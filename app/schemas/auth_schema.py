@@ -30,6 +30,19 @@ class UsuarioUpdateSenha(BaseModel):
         if not re.search(r'[0-9]', v):
             raise ValueError('A senha deve conter pelo menos um número.')
         return v
+
+class RecuperarSenhaRequest(BaseModel):
+    email: EmailStr
+
+class RedefinirSenhaRequest(BaseModel):
+    token: constr(min_length=1)
+    nova_senha: str
+
+    @validator('nova_senha')
+    def validar_forca_senha(cls, v):
+        if len(v) < 8 or not re.search(r'[A-Z]', v) or not re.search(r'[a-z]', v) or not re.search(r'[0-9]', v):
+            raise ValueError('A senha deve ter no mínimo 8 caracteres, incluindo maiúscula, minúscula e número.')
+        return v
     
 # Schema para a resposta do token
 class Token(BaseModel):
